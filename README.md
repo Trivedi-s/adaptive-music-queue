@@ -126,8 +126,8 @@ and is tested against controlled simulated listeners whose ground-truth preferen
 
 - A catalog of **~1,000–2,000 tracks** with genre and audio-feature metadata, downsampled from the Spotify Tracks Dataset [35]
 - Simulated listening sessions of **15–30 recommendations**
-- Tracking of short-term feedback and a longer-term preference profile
-- Choosing the next track from a limited candidate set
+- Tracking short-term feedback within a session as a belief over the listener's current style
+- Choosing the next track as one of four macro-actions, turned into a concrete track by a deterministic selector
 - Reacting to repeated skips, avoiding too much repetition, and sometimes exploring unfamiliar styles
 - Several configurable **simulated listener profiles**, including ones whose preferences change during a session
 - A lightweight **interactive demo** where a user gives feedback by hand
@@ -155,6 +155,7 @@ adaptive-music-queue/
 │   ├── state.py          # StateEncoder: belief + recent feedback → one of 216 states
 │   ├── agents.py         # TDAgent: tabular Q-learning and SARSA over macro-actions
 │   ├── bandit_baselines.py  # random and sliding-window bandit baselines
+│   ├── metrics.py        # session metrics: skip rate, recovery time, false switches, diversity
 │   └── evaluate.py       # episode runner, training loop, reference agents
 ├── tests/                # python -m unittest discover tests
 │   ├── test_simulator.py
@@ -162,8 +163,9 @@ adaptive-music-queue/
 │   ├── test_belief.py
 │   ├── test_agents.py
 │   ├── test_bandit_baselines.py
+│   ├── test_metrics.py
 │   └── test_demo.py
-├── baselines.py          # early content-similarity and skip-streak baselines
+├── baselines.py          # early content-similarity prototype, not imported (see task E1)
 ├── results/              # learning_curves.csv, final.csv, summary.md, metrics.*, sarsa_q.npz (demo agent)
 ├── figures/
 │   ├── clusters.png      # PCA view of the clusters and genre-by-cluster heatmap
@@ -308,9 +310,9 @@ The **low-level selector** takes only unplayed tracks from the target cluster an
 
 Sanity check (100 seeds per profile, mean session return over 25 tracks): `FOLLOW_BELIEF` given the *true* hidden style scores +10 to +21, always `STAY` scores −13 to −4, and random play scores −15 to −11. The best fixed macro differs by profile (`STAY` for Stable, `BRIDGE` for Explorer), which is the decision the RL agent has to learn.
 
-**Reward** *r<sub>t</sub>*: like +2, replay +1.5, complete +1, late skip −0.5, early skip −1, plus −0.5 for an artist repeat. The weights are configurable and will be tuned once, then frozen.
+**Reward** *r<sub>t</sub>*: like +2, replay +1.5, complete +1, late skip −0.5, early skip −1, plus −0.5 for an artist repeat. The weights are set in `RewardConfig` and were fixed before any agent was trained.
 
-**Episode:** one session of 20–30 recommendations, with discount γ = 0.9.
+**Episode:** one session of 25 recommendations, with discount γ = 0.9.
 
 ### Methods
 
@@ -320,26 +322,27 @@ Every core method maps to course material, so all of it can be built and explain
 |---|---|---|
 | Listener model and belief | HMM forward filtering | Markov Models, Hidden Markov Models (Oct 5–7) |
 | Problem framing | MDP / POMDP with belief state | MDPs, POMDPs (Oct 14–21) |
-| Model-based reference | Value iteration on an MDP estimated from simulator rollouts | MDPs; model-based RL (Oct 19–26) |
 | **Core learners** | **Tabular Q-learning** [18] and **SARSA** [39] with decaying ε-greedy | TD learning: SARSA and Q-learning (Oct 28) |
 | Simulator emission model | Logistic response function | Logistic regression (Nov 9) |
-| *Stretch:* function approximation | Linear Q-learning on the continuous belief vector, trained by gradient descent | Gradient descent (Nov 2); Deep RL (Nov 30) |
 
 **Baselines:**
 
+All baselines are in `amq/evaluate.py` (random and bandit from `amq/bandit_baselines.py`) and are scored on the same held-out listeners as the learners.
+
 1. **Random:** a random unplayed track.
-2. **Content similarity:** always `STAY`, i.e. the nearest unplayed track to the last completed one [2].
-3. **Skip-streak heuristic:** switch cluster after *k* consecutive skips, with *k* tuned.
-4. **Sliding-window ε-greedy bandit over clusters:** adaptive but myopic [16].
-5. **Oracle:** knows the true hidden *z<sub>t</sub>*. This is an upper bound and is not deployable.
+2. **Content similarity:** always `STAY`, i.e. the selector's best unplayed track in the current cluster [2].
+3. **Skip-streak heuristic:** `STAY`, but `EXPLORE` after *k* = 2 consecutive skips.
+4. **Sliding-window ε-greedy bandit over clusters** (ε = 0.1, window of 10 rewards, random unplayed track in the chosen cluster): adaptive but myopic [16].
+5. **Belief greedy:** always `FOLLOW_BELIEF` with the HMM belief, without learning.
+6. **Oracle:** `FOLLOW_BELIEF` given the true hidden *z<sub>t</sub>*. This is an upper bound and is not deployable.
 
-Comparing the agents against baselines 3 and 4 tests the two key claims: that the **HMM belief** beats raw skip counting, and that **multi-step planning** beats myopic adaptation.
+Comparing the learners against baselines 3 and 4 tests the two key claims: that the **HMM belief** beats raw skip counting, and that **multi-step planning** beats myopic adaptation. Baseline 5 separates the value of the belief from the value of learning.
 
-**What makes this challenging:** the problem is partially observable, with a deliberately ambiguous signal (one skip can mean two different things). It has delayed credit assignment (an `EXPLORE` or `BRIDGE` step can pay off only several tracks later). It also involves three different solution paradigms: model-based vs. model-free, and on-policy vs. off-policy. Even so, the whole system remains tabular and inspectable.
+**What makes this challenging:** the problem is partially observable, with a deliberately ambiguous signal (one skip can mean two different things). It has delayed credit assignment (an `EXPLORE` or `BRIDGE` step can pay off only several tracks later). It also compares an off-policy and an on-policy learner. Even so, the whole system remains tabular and inspectable.
 
 ## Evaluation
 
-**Protocol:** train each agent on the simulator over many sessions (~10k–50k episodes per profile mix). Evaluate on **held-out random seeds**, with exploration turned off. Report mean ± 95% CI over 5 training seeds.
+**Protocol:** train each agent on the simulator for 20,000 sessions on a uniform mix of the five profiles. Evaluate on **held-out random seeds**, with exploration turned off. Report mean ± 95% CI over 5 training seeds.
 
 **Metrics:**
 
@@ -354,21 +357,19 @@ Comparing the agents against baselines 3 and 4 tests the two key claims: that th
 
 **Ablations:**
 
-- **Belief vs. no belief:** replace the HMM belief features with the raw skip streak only.
-- **Q-learning vs. SARSA:** compare the off-policy and on-policy learners.
-- **Planning horizon:** γ ∈ {0, 0.5, 0.9}. With γ = 0 the agent reduces to a myopic, bandit-like learner.
-- **Model mismatch:** vary the agent's assumed ρ̂ against the simulator's true ρ.
-- **Model-free vs. model-based:** compare Q-learning with value iteration on the estimated MDP.
+- **Belief vs. no belief:** replace the HMM belief features with the raw skip streak only. *(Done: see Results.)*
+- **Q-learning vs. SARSA:** compare the off-policy and on-policy learners. *(Done: see Results.)*
+- **Model mismatch:** vary the agent's assumed ρ̂ against the simulator's true ρ. *(Done for the belief-greedy policy: see the ρ̂ table under "Belief update".)*
+- **Planning horizon:** γ ∈ {0, 0.5, 0.9}. With γ = 0 the agent reduces to a myopic, bandit-like learner. *(Task E3.)*
 
 **Hypotheses:**
 
 - **H1:** Belief-state agents have a lower false-switch rate than the skip-streak heuristic *and* a shorter recovery time than content similarity.
 - **H2:** γ > 0 beats γ = 0 on the Abrupt-shifter and Explorer profiles.
-- **H3:** Tabular Q-learning gets close to the value-iteration reference on the discretized MDP.
 
-**Interactive demo:** a small CLI or Streamlit app. A person plays the listener, marking each recommended track as skip, complete or like. The app shows the agent's live belief over styles and its chosen macro-action at each step.
+**Interactive demo:** see [Demo](#demo).
 
-## Results (Check-in 2)
+## Results
 
 `python scripts/train_agents.py` trains tabular Q-learning and SARSA (`amq/agents.py`) for 20,000 sessions on a uniform mix of the five profiles (α = 0.02, γ = 0.9, ε decayed linearly 1.0 → 0.05 over the first 60%), with 5 training seeds each. Every 1,000 sessions it evaluates on held-out listeners with exploration off. Baselines share the same held-out listeners, so all comparisons are paired. The full run takes about 4 minutes with `--jobs 10` (the default of 4 parallel processes takes about 9).
 
@@ -430,7 +431,7 @@ The per-profile tables are in `results/metrics.md`.
 - **H1, recovery time: not supported as stated.** Content similarity (STAY) has the shortest recovery time (1.4 tracks), but only because it recovers just 12% of switches: it "recovers" only when the new style happens to be the cluster it is already playing. The belief agents recover 58–59% of switches, more than any other non-oracle agent, but take about 5.6 tracks each time, no faster than the baselines. Recovery time is only meaningful next to the share of switches recovered.
 - **Diversity follows commitment.** Almost every agent plays about 24 different artists in 25 tracks, because the selector puts recent artists last. The belief agents visit 5.7–5.8 of the 8 clusters per session, fewer than random (7.7) or the bandit (8.0), because they stay in the style they believe in.
 
-**Next steps:** see the [Project Tracker](#project-tracker) for the task list with owners and internal deadlines.
+**Status of the hypotheses:** H1 is partly supported (fewer false switches on Picky; recovery time is not shorter). H2 is not yet tested: at γ = 0.9 the learners match, but do not beat, the myopic belief-greedy policy; the γ ablation is task E3.
 
 ## Demo
 
@@ -461,7 +462,7 @@ The default listener (seed 1,000,023, held out from training) is a typical sessi
 
 ## Project Tracker
 
-Course deadlines: Check-in 2 on **Nov 20**, TA demo and walkthrough in the last week of classes (**Dec 7–11**), final deliverables on **Dec 11**. Internal deadlines below finish all code and experiments by **Dec 4**, leaving **Dec 5–11** for the final report, slides and walkthrough.
+The code scope is final: the planned value-iteration reference, model-mismatch study for the learners and listener-chosen first track were dropped.
 
 ### Contributions to date
 
@@ -485,6 +486,11 @@ Everything below can be checked against the commit history and pull requests on 
   - Emission logit with style-fit, popularity, fatigue and cluster-novelty terms.
   - `RewardConfig` (feedback rewards plus the artist-repeat penalty), and `ListenerEnv.reset`/`step`, which return ground truth for metrics in `StepResult.info`.
 - **Simulator tests** (`tests/test_simulator.py`, 20 tests): feedback probabilities, profile behaviour, reproducibility from seeds, switching rules, rewards and input validation.
+- **Simulator documentation**: rewrote the README's *Environment: HMM Listener Simulator* section to match `amq/simulator.py` (task S1).
+- **Session metrics** (`amq/metrics.py`, `tests/test_metrics.py`, 17 tests; task S2)
+  - Per-session event counts from the environment's ground truth, pooled over sessions: skip and early-skip rate, share of tracks in the true style, recovery time and share of switches recovered, false-switch rate after disliked tracks, distinct artists and clusters, artist-repeat rate.
+  - `evaluate(..., metrics=True)` in `amq/evaluate.py` returns these metrics next to the return from the same sessions.
+  - `scripts/train_agents.py` writes `results/metrics.csv` and `results/metrics.md` (mean ± 95% CI over training seeds), and the README section *Session metrics and H1* interprets them.
 
 **Jiang Aitong (Eve)**
 
@@ -516,7 +522,7 @@ Everything below can be checked against the commit history and pull requests on 
   - `amq/agents.py`: tabular Q-learning and SARSA over macro-actions, with a no-belief ablation.
   - `amq/evaluate.py`: training loop with ε decay, evaluation on held-out seeds, and the STAY, skip-streak, belief-greedy and oracle reference agents, plus wrappers that run Eve's baselines under the same protocol.
   - `scripts/train_agents.py`: training over 5 seeds in parallel, 95% CIs, `results/*.csv`, `results/summary.md` and `figures/learning_curves.png`.
-- **Terminal demo** (Dec 10; `scripts/demo.py`, `results/sarsa_q.npz`, `tests/test_demo.py`, 11 tests)
+- **Terminal demo** (`scripts/demo.py`, `results/sarsa_q.npz`, `tests/test_demo.py`, 11 tests)
   - *watch*: one simulated session with the macro-action, track, feedback, reward and belief bars per track, and the hidden style switch marked.
   - *compare*: every agent, random to oracle, on the same simulated listener, or averaged over many.
   - *interactive*: a person plays the listener and the belief updates from their answers.
@@ -526,46 +532,39 @@ Everything below can be checked against the commit history and pull requests on 
 
 | Component | Files | Owner(s) | Status |
 |---|---|---|---|
-| Dataset sample | `scripts/get_data.py`, `data/data.csv` | Shloka | Done (Nov 3) |
-| Style clusters | `scripts/cluster.py`, `data/catalog.csv`, `data/clusters.csv` | Aryan | Done (Nov 13) |
-| Catalog and listener simulator | `amq/catalog.py`, `amq/simulator.py` | Shloka | Done (Nov 16) |
-| Random and bandit baselines | `amq/bandit_baselines.py` | Eve | Done (Nov 19) |
-| Selector, belief filter, state, TD agents, evaluation | `amq/selector.py`, `amq/belief.py`, `amq/state.py`, `amq/agents.py`, `amq/evaluate.py` | Aryan | Done (Nov 20) |
-| Metrics beyond return (H1) | `amq/metrics.py` | Shloka | Planned (Nov 28) |
-| γ ablation (H2) and improved bandit | `scripts/`, `amq/bandit_baselines.py` | Eve | Planned (Dec 1) |
-| Value iteration (H3) and model-mismatch study | `amq/planning.py`, `scripts/` | Aryan | Planned (Dec 2) |
-| Interactive demo | `scripts/demo.py`, `results/sarsa_q.npz` | Aryan | Done (Dec 10) |
-| Final report, slides, walkthrough | — | All | Dec 5–11 |
+| Dataset sample | `scripts/get_data.py`, `data/data.csv` | Shloka | Done |
+| Style clusters | `scripts/cluster.py`, `data/catalog.csv`, `data/clusters.csv` | Aryan | Done |
+| Catalog and listener simulator | `amq/catalog.py`, `amq/simulator.py` | Shloka | Done |
+| Random and bandit baselines | `amq/bandit_baselines.py` | Eve | Done |
+| Selector, belief filter, state, TD agents, evaluation | `amq/selector.py`, `amq/belief.py`, `amq/state.py`, `amq/agents.py`, `amq/evaluate.py` | Aryan | Done |
+| Metrics beyond return (H1) | `amq/metrics.py`, `results/metrics.*` | Shloka | Done |
+| γ ablation (H2) and improved bandit | `scripts/`, `amq/bandit_baselines.py` | Eve | Open |
+| Interactive demo | `scripts/demo.py`, `results/sarsa_q.npz` | Aryan | Done |
+| Final report | — | All | Done |
 
-### Tasks for the next two weeks (Nov 21 – Dec 4)
+### Task plan and status
 
 Each task is finished when its code is merged into `main` with tests passing and its result is added to this README.
 
-| ID | Owner | Task | Deliverable / "done when" | Internal deadline |
+| ID | Owner | Task | Deliverable / "done when" | Status |
 |---|---|---|---|---|
-| S1 | Shloka | Update the README's *Environment: HMM Listener Simulator* section to match `amq/simulator.py`: clusters 0–7, switches always go to a *different* cluster, outcome order complete < replay < like, cut-points, the 80/20 dislike split, Explorer settings and the pre-sampled hidden path | README section reviewed by Aryan | Nov 24 |
-| S2 | Shloka | **Evaluation metrics** (`amq/metrics.py`), computed from the ground truth in `StepResult.info`: skip rate, share of tracks from the true style, **recovery time** after a hidden switch (tracks until the first positive response in the new style), **false-switch rate** (agent leaves the true style after a dislike), and diversity (distinct artists and clusters) | Function `session_metrics(history, infos)` with unit tests; `evaluate()` reports these metrics next to the return | Nov 28 |
-| S3 | Shloka | Team decision on the optional **listener-chosen first track** (`reset(seed, seed_track=…)`); implement and test it only if the team agrees | Decision recorded here; implementation (if agreed) with tests | Decision Nov 25, code Dec 2 |
-| E1 | Eve | Remove the unused root `baselines.py`, or move its content-similarity rule into `amq/bandit_baselines.py` with tests | No unused modules left at the repository root | Nov 24 |
-| E2 | Eve | **Selector-based bandit**: the bandit picks a cluster and the shared selector picks the track, so the comparison measures myopic cluster choice rather than random track choice. Sweep the window over {5, 10, 25} and ε over {0.05, 0.1, 0.2} | New agent registered in `REFERENCE_AGENTS`; tests; table of results by profile | Nov 28 |
-| E3 | Eve | **Discount ablation (H2)**: train Q-learning and SARSA with γ ∈ {0, 0.5, 0.9} (5 seeds each, `--jobs 4`), and report return and learning curves for each γ | Script or flag in `train_agents.py`; results table and figure in the README | Dec 1 |
-| A1 | Aryan | **Demo** (`scripts/demo.py`) with three modes: *watch* (one session with belief bars and the hidden switch revealed), *compare* (every agent on the same listener) and *interactive* (a person types skip / complete / like). Save the trained Q-table so the demo needs no training | Runs in under 5 s from saved results; tests for the non-interactive modes | Nov 26 |
-| A2 | Aryan | **Model-mismatch study**: give the agent a wrong ρ̂ ∈ {0, 0.2} and d̂ ∈ {0.05, 0.3}, retrain RL, and compare it with belief greedy using the same model. Also train per-profile agents. Success criterion, fixed in advance: RL beats belief greedy with non-overlapping 95% CIs | Results table in the README, reported whichever way it goes | Nov 30 |
-| A3 | Aryan | **Value iteration (H3)**: estimate the 216-state transition and reward model from logged sessions, solve it with value iteration (γ = 0.9), and evaluate the resulting policy on the same held-out listeners | `amq/planning.py` with tests; row added to the results table | Dec 2 |
-| ALL | All | **Code freeze**: all experiment PRs merged, `python -m unittest discover tests` passes, `results/summary.md` and the figures regenerated from `main` | Final results tables in the README | Dec 4 |
-| R1 | All | Final report: each member drafts the sections for their own components (Shloka: data and simulator; Eve: baselines and the H2 ablation; Aryan: formulation, belief, agents, H3 and mismatch), then everyone edits the full draft | Full report draft | Dec 7 |
-| R2 | All | Slides and walkthrough rehearsal; each member presents their own components and the demo is run live | Slides and one dry run | Dec 9 |
+| S1 | Shloka | Update the README's *Environment: HMM Listener Simulator* section to match `amq/simulator.py`: clusters 0–7, switches always go to a *different* cluster, outcome order complete < replay < like, cut-points, the 80/20 dislike split, Explorer settings and the pre-sampled hidden path | README section reviewed by Aryan | Done |
+| S2 | Shloka | **Evaluation metrics** (`amq/metrics.py`), computed from the ground truth in `StepResult.info`: skip rate, share of tracks from the true style, **recovery time** after a hidden switch (tracks until the first positive response in the new style), **false-switch rate** (agent leaves the true style after a dislike), and diversity (distinct artists and clusters) | Function `session_metrics(history, infos)` with unit tests; `evaluate()` reports these metrics next to the return | Done |
+| E1 | Eve | Remove the unused root `baselines.py`, or move its content-similarity rule into `amq/bandit_baselines.py` with tests | No unused modules left at the repository root | Open |
+| E2 | Eve | **Selector-based bandit**: the bandit picks a cluster and the shared selector picks the track, so the comparison measures myopic cluster choice rather than random track choice. Sweep the window over {5, 10, 25} and ε over {0.05, 0.1, 0.2} | New agent registered in `REFERENCE_AGENTS`; tests; table of results by profile | Open |
+| E3 | Eve | **Discount ablation (H2)**: train Q-learning and SARSA with γ ∈ {0, 0.5, 0.9} (5 seeds each, `--jobs 4`), and report return and learning curves for each γ | Script or flag in `train_agents.py`; results table and figure in the README | Open |
+| A1 | Aryan | **Demo** (`scripts/demo.py`) with three modes: *watch* (one session with belief bars and the hidden switch revealed), *compare* (every agent on the same listener) and *interactive* (a person types skip / complete / like). Save the trained Q-table so the demo needs no training | Runs in under 5 s from saved results; tests for the non-interactive modes | Done |
+| R1 | All | Final report: each member drafts the sections for their own components (Shloka: data, simulator and metrics; Eve: baselines and the H2 ablation; Aryan: formulation, clusters, selector, belief, agents and demo), then everyone edits the full draft | Full report | Done |
 
 - [x] Track catalog and style clusters (`scripts/get_data.py`, `scripts/cluster.py`)
 - [x] Listener simulator and listener profiles (`amq/simulator.py`)
 - [x] Baseline recommenders: random, similarity, skip-streak, bandit, belief greedy, oracle (`amq/evaluate.py`, `amq/bandit_baselines.py`)
 - [x] HMM belief filter (`amq/belief.py`)
 - [x] Q-learning and SARSA agents and learning curves (`amq/agents.py`, `scripts/train_agents.py`)
-- [ ] Metrics beyond return: recovery time, false switches, diversity (S2)
-- [ ] γ ablation (E3) and value-iteration reference (A3)
-- [ ] Model-mismatch study (A2)
+- [x] Metrics beyond return: recovery time, false switches, diversity (S2)
+- [ ] γ ablation (E3)
 - [x] Interactive demo (A1)
-- [ ] Final report, slides and walkthrough (R1, R2)
+- [x] Final report (R1)
 
 ## Deliverables
 

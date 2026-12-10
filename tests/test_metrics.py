@@ -5,7 +5,6 @@ Run from the repo root:  python -m unittest discover tests
 import math
 import unittest
 
-import numpy as np
 
 from amq import Catalog, Feedback
 from amq.evaluate import EVAL_SEED_BASE, OracleAgent, StayAgent, evaluate, make_envs, play_session
