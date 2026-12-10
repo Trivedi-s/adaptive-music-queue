@@ -227,21 +227,26 @@ The listener's current taste (their mood, or the style they want right now) is *
 
 ### Environment: HMM Listener Simulator
 
-Each simulated listener is itself a hidden Markov model:
+Each simulated listener is itself a hidden Markov model (`amq/simulator.py`). A session is 25 tracks long.
 
-- **Hidden state** *z<sub>t</sub>* ∈ {1, …, *K*}: the style cluster the listener currently wants.
-- **Long-term profile** *w*: a distribution over clusters giving the listener's broader taste.
-- **Transition model:** *z<sub>t+1</sub>* = *z<sub>t</sub>* with probability 1 − ρ. Otherwise it switches to a cluster drawn from *w*. Some profiles instead have a scheduled abrupt shift at a fixed step.
-- **Emission model:** the probability of a positive response to track *x* is a logistic function of its fit, P(listen | *x*, *z*) = σ(β · sim(*x*, μ<sub>*z*</sub>) + λ · popularity(*x*) − η · fatigue(*x*) + *b*). Here μ<sub>*z*</sub> is the cluster centroid and fatigue counts recent repeats of the same track or artist. Thresholds on a noisy draw map this probability to one of **early skip / late skip / complete / like / replay**.
-- **Track-specific dislikes:** each listener has a random set of tracks (~10%) they skip *regardless* of mood. This creates the ambiguity the agent has to resolve.
+- **Hidden state** *z<sub>t</sub>* ∈ {0, …, 7}: the style cluster the listener currently wants (*K* = 8 clusters).
+- **Long-term profile** *w*: a distribution over clusters giving the listener's broader taste, drawn per listener from a Dirichlet distribution (α = 0.5 by default, so taste is peaked on a few clusters).
+- **Transition model:** *z<sub>t+1</sub>* = *z<sub>t</sub>* with probability 1 − ρ. Otherwise the listener switches to a **different** cluster, drawn in proportion to *w* (the current cluster is excluded). Drifters can only switch to their 3 nearest clusters by centroid distance. Abrupt shifters have a forced switch before track 10.
+- **Pre-sampled hidden path:** the path *z*<sub>0</sub>, …, *z*<sub>24</sub> does not depend on what the agent plays, so it is sampled once at `reset(seed)`. With the same seed, every agent faces the same listener, the same dislikes and the same style switches, so comparisons between agents are paired.
+- **Emission model:** each track gets a logit
+  ℓ(*x*, *z*) = β · sim(*x*, μ<sub>*z*</sub>) + λ · (popularity(*x*) − mean popularity) − η · fatigue(*x*) − η<sub>c</sub> · cluster share(*x*) + *b*,
+  where sim(*x*, μ<sub>*z*</sub>) = 1 − ‖*x* − μ<sub>*z*</sub>‖ is the style fit to the cluster centroid, fatigue counts earlier plays of the track plus plays of the same artist in the last 5 tracks, and cluster share is the fraction of the last 5 tracks from the same cluster. Defaults: β = 6, *b* = −3, λ = 1, η = 1, η<sub>c</sub> = 0.
+- **Feedback (ordered logit):** a score *s* = ℓ + Logistic noise is cut at **−1, 0, 2.5, 3.5** into five ordered outcomes: **early skip < late skip < complete < replay < like**. Because the cut between late skip and complete is at 0, P(complete or better) = σ(ℓ) exactly.
+- **Track-specific dislikes:** each listener has a random set of tracks (10% of the catalog by default) that they skip *regardless* of mood: an early skip with probability 0.8 and a late skip with probability 0.2. This creates the ambiguity the agent has to resolve.
+- **Ground truth for evaluation:** each step returns `StepResult.info` with the hidden style *z*, whether it just switched, P(positive), whether the track was disliked and whether the artist repeated. Agents never see it; it is used only by the oracle baseline and the evaluation metrics.
 
 | Profile | ρ (switch rate) | Behavior |
 |---|---|---|
-| Stable | ≈ 0 | One preferred style for the whole session |
-| Drifter | 0.05–0.10 | Gradually wanders between neighboring styles |
-| Abrupt shifter | scheduled | Switches style at a fixed step (e.g., step 10 of 25) |
-| Picky | ≈ 0 | High track-specific dislike rate, so many isolated skips that are *not* shifts |
-| Explorer | 0.10 | Rewards novelty and low-popularity tracks |
+| Stable | 0 | One preferred style for the whole session |
+| Drifter | 0.05–0.10, drawn per listener | Wanders between neighboring styles (switches only to the 3 nearest clusters) |
+| Abrupt shifter | 0, plus a forced switch | Switches to a different style before track 10 of 25 |
+| Picky | 0 | 30% of the catalog is disliked, so many isolated skips are *not* shifts |
+| Explorer | 0.10 | Prefers less popular tracks (λ = −1), is penalised for staying in one cluster (η<sub>c</sub> = 1) and has broader taste (α = 2) |
 
 ### MDP Components (Agent's View)
 
@@ -401,49 +406,49 @@ Everything below can be checked against the commit history and pull requests on 
 
 **Shloka Shreyans Trivedi**
 
-- **Dataset sample** (PR #5, Nov 3; `scripts/get_data.py`, `data/data.csv`)
+- **Dataset sample** (`scripts/get_data.py`, `data/data.csv`)
   - Loads the Spotify Tracks dataset (~114k tracks) and drops rows with missing names, artists, genres or audio features.
   - Merges duplicate releases of the same song: keeps the most popular release and the union of all its genre labels.
   - Removes excluded genres and rescales tempo and loudness to [0, 1] using the 1st–99th percentiles.
   - Draws a reproducible stratified sample: 2,000 tracks over 15 genres, each split evenly across popularity terciles (seed 50).
-- **Catalog interface** (PR #7, Nov 16; `amq/catalog.py`, `amq/__init__.py`)
+- **Catalog interface** (`amq/catalog.py`, `amq/__init__.py`)
   - `Catalog` dataclass: track features, cluster labels, centroids, popularity, artist ids, cluster members and centroid distances.
   - Defines the style-fit score `similarity(x, z) = 1 − ‖x − μ_z‖` that the simulator and the agent both use.
-- **HMM listener simulator** (PR #7, Nov 16; `amq/simulator.py`)
+- **HMM listener simulator** (`amq/simulator.py`)
   - `Feedback` enum with five ordered outcomes.
   - Ordered-logit feedback model (`feedback_probs`, cut-points −1, 0, 2.5, 3.5).
   - `ListenerProfile` and the five profiles: Stable, Drifter (neighbour switches), Abrupt (forced switch at track 10), Picky (30% dislikes) and Explorer.
   - Per-listener Dirichlet taste vector, a hidden style path pre-sampled at `reset(seed)`, and dislike lists.
   - Emission logit with style-fit, popularity, fatigue and cluster-novelty terms.
   - `RewardConfig` (feedback rewards plus the artist-repeat penalty), and `ListenerEnv.reset`/`step`, which return ground truth for metrics in `StepResult.info`.
-- **Simulator tests** (PR #7; `tests/test_simulator.py`, 20 tests): feedback probabilities, profile behaviour, reproducibility from seeds, switching rules, rewards and input validation.
+- **Simulator tests** (`tests/test_simulator.py`, 20 tests): feedback probabilities, profile behaviour, reproducibility from seeds, switching rules, rewards and input validation.
 
 **Jiang Aitong (Eve)**
 
-- **First baseline prototype** (PR #8, Nov 16; `baselines.py`): a content-similarity rule that plays the unplayed track nearest the last positively received track. It has since been replaced by the selector-based `STAY` baseline in `amq/evaluate.py` and is no longer imported.
-- **Bandit and random baselines** (PR #10, Nov 19; `amq/bandit_baselines.py`)
+- **First baseline prototype** (`baselines.py`): a content-similarity rule that plays the unplayed track nearest the last positively received track. It has since been replaced by the selector-based `STAY` baseline in `amq/evaluate.py` and is no longer imported.
+- **Bandit and random baselines** (`amq/bandit_baselines.py`)
   - `RandomBaseline`: a uniformly random unplayed track.
   - `SlidingWindowBandit`: ε-greedy (ε = 0.1) over the 8 style clusters, using each cluster's mean reward over the last 10 plays, then a random unplayed track from the chosen cluster. This is the non-stationary bandit comparison.
-- **Baseline tests** (PR #10; `tests/test_bandit_baselines.py`, 9 tests): no repeated tracks, reproducibility from seeds, and the bandit adapting after its window slides past old rewards.
+- **Baseline tests** (`tests/test_bandit_baselines.py`, 9 tests): no repeated tracks, reproducibility from seeds, and the bandit adapting after its window slides past old rewards.
 
 **Aryan Rakeshbhai Shah**
 
-- **Project write-up in this README** (initial commit and PRs #2–#4, Oct 27–Nov 3)
+- **Project write-up in this README**
   - Background, and a literature survey of 9 method families with 38 references.
   - Scope, the HMM / POMDP formulation, the methods plan, the evaluation plan and hypotheses, and the schedule.
-- **Style clusters and repository layout** (PR #6, Nov 13)
+- **Style clusters and repository layout**
   - `scripts/cluster.py`: k-means with K = 8 on 7 audio features (50 restarts). `--sweep` prints model-selection statistics (stability ARI 0.99, cluster sizes 175–389). Clusters are renumbered by energy and labelled with descriptions.
   - Writes `data/catalog.csv`, `data/clusters.csv` and `figures/clusters.png`.
   - Checked artist and cluster balance (no rebalancing needed), and organised the repository into `amq/`, `scripts/`, `data/`, `figures/` and `tests/`.
-- **Macro-actions and track selector** (PR #9, Nov 19; `amq/selector.py`, 17 tests)
+- **Macro-actions and track selector** (`amq/selector.py`, 17 tests)
   - Four macro-actions (`STAY`, `BRIDGE`, `FOLLOW_BELIEF`, `EXPLORE`) with deterministic tie-breaks.
   - Within-cluster track ranking: unplayed tracks only, recent artists last, closest to the tracks already enjoyed in that cluster.
   - Neutral home cluster for the first track, and fallback when a cluster runs out of tracks.
-- **HMM belief filter** (PR #11, Nov 19; `amq/belief.py`, 14 tests)
+- **HMM belief filter** (`amq/belief.py`, 14 tests)
   - Forward-algorithm update and predict steps under the agent's own listener model (ρ̂, β̂, b̂, d̂).
   - Tested against brute-force enumeration of hidden paths.
   - ρ̂ sensitivity sweep reported in this README.
-- **State, agents, evaluation and Check-in 2 results** (PR #12, Nov 20; 17 tests)
+- **State, agents, evaluation and Check-in 2 results** (17 tests)
   - `amq/state.py`: a 216-state encoder of belief and recent feedback.
   - `amq/agents.py`: tabular Q-learning and SARSA over macro-actions, with a no-belief ablation.
   - `amq/evaluate.py`: training loop with ε decay, evaluation on held-out seeds, and the STAY, skip-streak, belief-greedy and oracle reference agents, plus wrappers that run Eve's baselines under the same protocol.
