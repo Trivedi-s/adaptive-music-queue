@@ -145,7 +145,8 @@ adaptive-music-queue/
 ├── scripts/
 │   ├── get_data.py       # download, clean, deduplicate and sample → data/data.csv
 │   ├── cluster.py        # k-means style clusters → data/catalog.csv, data/clusters.csv
-│   └── train_agents.py   # train + evaluate agents → results/, figures/learning_curves.png
+│   ├── train_agents.py   # train + evaluate agents → results/, figures/learning_curves.png
+│   └── demo.py           # terminal demo: watch / compare / interactive
 ├── amq/                  # the project package
 │   ├── catalog.py        # Catalog: tracks, features, clusters, similarity
 │   ├── simulator.py      # ListenerEnv: HMM listener simulator, 5 profiles, reward
@@ -160,9 +161,10 @@ adaptive-music-queue/
 │   ├── test_selector.py
 │   ├── test_belief.py
 │   ├── test_agents.py
-│   └── test_bandit_baselines.py
+│   ├── test_bandit_baselines.py
+│   └── test_demo.py
 ├── baselines.py          # early content-similarity and skip-streak baselines
-├── results/              # learning_curves.csv, final.csv, summary.md
+├── results/              # learning_curves.csv, final.csv, summary.md, metrics.*, sarsa_q.npz (demo agent)
 ├── figures/
 │   ├── clusters.png      # PCA view of the clusters and genre-by-cluster heatmap
 │   └── learning_curves.png  # TD agents vs. baselines on held-out listeners
@@ -430,6 +432,33 @@ The per-profile tables are in `results/metrics.md`.
 
 **Next steps:** see the [Project Tracker](#project-tracker) for the task list with owners and internal deadlines.
 
+## Demo
+
+`scripts/demo.py` runs the trained SARSA agent in the terminal. The Q-table is saved in `results/sarsa_q.npz` (trained once with the settings above: 20,000 sessions, seed 0), so the demo starts in under a second. `--retrain` trains it again (about 50 s).
+
+```bash
+python scripts/demo.py                       # watch: one Abrupt listener, track by track
+python scripts/demo.py compare               # every agent on that same listener
+python scripts/demo.py compare --listeners 200 --profile picky   # averaged over 200 listeners
+python scripts/demo.py interactive           # you are the listener
+```
+
+- **watch** prints, for each track, the macro-action, the track played, its cluster, the style the listener actually wants, the feedback, the reward, and the agent's belief over the 8 clusters after the update (one bar per cluster). A line marks the moment the hidden style changes. `--hide-truth` hides the listener's style; `--profile` and `--seed` pick another listener; `--delay 1` pauses between tracks.
+- **compare** plays the same listener (same hidden style path, same dislikes) with every agent, from random to the oracle, and prints each one's return, skips, share of tracks in the wanted style, and the sequence of clusters it played.
+- **interactive** lists the 8 styles. You pick one in your head and answer each track with `e`, `s`, `c`, `r` or `l` (early skip, late skip, complete, replay, like). After each answer the agent prints its updated belief and its guess of your style. Change your mind part-way through to see it recover.
+
+The default listener (seed 1,000,023, held out from training) is a typical session, not a best case: SARSA's return there (+8.0) equals its median over the first 100 held-out Abrupt listeners. In it the agent finds the listener's style by track 3, needs 3 tracks to find the new style after the hidden switch at track 10, and near the end leaves the right style after a run of skips.
+
+```
+ t  macro         track played                         cl want  feedback       r   belief    guess
+ 9  FOLLOW_BELIEF Condado – Chris Jedi                  6    6  early skip  -1.0   ···▁·▃▂▁  5 (40%)
+    ── the listener's hidden style just changed: 6 → 7 (metal, latin) ──
+10  FOLLOW_BELIEF Perfect Man – Front Porch Step        5    7  complete    +1.0   ···▁·▃▂▁  5 (42%)
+11  FOLLOW_BELIEF Her – Rotlaus                         5    7  early skip  -1.0   ···▂·▁▂▁  6 (27%)
+12  FOLLOW_BELIEF Mar Chiquita – Ozuna                  6    7  early skip  -1.0   ▁▁▁▁▁▁▁▁  7 (18%)
+13  FOLLOW_BELIEF Worst Day – ILLENIUM                  7    7  like        +2.0   ·····▁▁▆  7 (75%)
+```
+
 ## Project Tracker
 
 Course deadlines: Check-in 2 on **Nov 20**, TA demo and walkthrough in the last week of classes (**Dec 7–11**), final deliverables on **Dec 11**. Internal deadlines below finish all code and experiments by **Dec 4**, leaving **Dec 5–11** for the final report, slides and walkthrough.
@@ -487,6 +516,11 @@ Everything below can be checked against the commit history and pull requests on 
   - `amq/agents.py`: tabular Q-learning and SARSA over macro-actions, with a no-belief ablation.
   - `amq/evaluate.py`: training loop with ε decay, evaluation on held-out seeds, and the STAY, skip-streak, belief-greedy and oracle reference agents, plus wrappers that run Eve's baselines under the same protocol.
   - `scripts/train_agents.py`: training over 5 seeds in parallel, 95% CIs, `results/*.csv`, `results/summary.md` and `figures/learning_curves.png`.
+- **Terminal demo** (Dec 10; `scripts/demo.py`, `results/sarsa_q.npz`, `tests/test_demo.py`, 11 tests)
+  - *watch*: one simulated session with the macro-action, track, feedback, reward and belief bars per track, and the hidden style switch marked.
+  - *compare*: every agent, random to oracle, on the same simulated listener, or averaged over many.
+  - *interactive*: a person plays the listener and the belief updates from their answers.
+  - Saves the trained SARSA Q-table so the demo starts instantly; the default listener is chosen at the median return, not as a best case.
 
 ### Status by component
 
@@ -500,7 +534,7 @@ Everything below can be checked against the commit history and pull requests on 
 | Metrics beyond return (H1) | `amq/metrics.py` | Shloka | Planned (Nov 28) |
 | γ ablation (H2) and improved bandit | `scripts/`, `amq/bandit_baselines.py` | Eve | Planned (Dec 1) |
 | Value iteration (H3) and model-mismatch study | `amq/planning.py`, `scripts/` | Aryan | Planned (Dec 2) |
-| Interactive demo | `scripts/demo.py` | Aryan | Planned (Nov 26) |
+| Interactive demo | `scripts/demo.py`, `results/sarsa_q.npz` | Aryan | Done (Dec 10) |
 | Final report, slides, walkthrough | — | All | Dec 5–11 |
 
 ### Tasks for the next two weeks (Nov 21 – Dec 4)
@@ -530,7 +564,7 @@ Each task is finished when its code is merged into `main` with tests passing and
 - [ ] Metrics beyond return: recovery time, false switches, diversity (S2)
 - [ ] γ ablation (E3) and value-iteration reference (A3)
 - [ ] Model-mismatch study (A2)
-- [ ] Interactive demo (A1)
+- [x] Interactive demo (A1)
 - [ ] Final report, slides and walkthrough (R1, R2)
 
 ## Deliverables
