@@ -12,7 +12,7 @@ from amq.agents import TDAgent
 from amq.evaluate import (EVAL_SEED_BASE, REFERENCE_AGENTS, epsilon_schedule, evaluate,
                           make_envs, run_episode, train)
 from amq.selector import N_MACROS
-from amq.state import N_STATES, SHAPE, State, StateEncoder
+from amq.state import N_STATES, State, StateEncoder
 
 CAT = Catalog.load()
 HOME = 3

@@ -2,7 +2,6 @@
 
 Run from the repo root:  python -m unittest discover tests
 """
-import dataclasses
 import unittest
 
 import numpy as np
