@@ -456,6 +456,11 @@ Everything below can be checked against the commit history and pull requests on 
   - Emission logit with style-fit, popularity, fatigue and cluster-novelty terms.
   - `RewardConfig` (feedback rewards plus the artist-repeat penalty), and `ListenerEnv.reset`/`step`, which return ground truth for metrics in `StepResult.info`.
 - **Simulator tests** (`tests/test_simulator.py`, 20 tests): feedback probabilities, profile behaviour, reproducibility from seeds, switching rules, rewards and input validation.
+- **Session metrics** (`amq/metrics.py`, `tests/test_metrics.py`, 17 tests)
+  - `session_metrics` and `pooled_metrics`, computed from the ground truth in `StepResult.info`: skip and early-skip rate, share of tracks in the true style, recovery time after a hidden switch and share of switches recovered, false-switch rate after a disliked track, distinct artists and clusters, and artist-repeat rate.
+  - `play_session()` and `evaluate(..., metrics=True)` in `amq/evaluate.py`, which report the metrics next to the return on the same held-out listeners.
+- **Metrics results** (`scripts/train_agents.py`, `results/metrics.csv`, `results/metrics.md`)
+  - The training script reports the metrics for every learner and baseline; the H1 results are in *Session metrics and H1* above.
 
 **Jiang Aitong (Eve)**
 
@@ -497,7 +502,7 @@ Everything below can be checked against the commit history and pull requests on 
 | Catalog and listener simulator | `amq/catalog.py`, `amq/simulator.py` | Shloka | Done (Nov 16) |
 | Random and bandit baselines | `amq/bandit_baselines.py` | Eve | Done (Nov 19) |
 | Selector, belief filter, state, TD agents, evaluation | `amq/selector.py`, `amq/belief.py`, `amq/state.py`, `amq/agents.py`, `amq/evaluate.py` | Aryan | Done (Nov 20) |
-| Metrics beyond return (H1) | `amq/metrics.py` | Shloka | Planned (Nov 28) |
+| Metrics beyond return (H1) | `amq/metrics.py`, `scripts/train_agents.py` | Shloka | Done |
 | γ ablation (H2) and improved bandit | `scripts/`, `amq/bandit_baselines.py` | Eve | Planned (Dec 1) |
 | Value iteration (H3) and model-mismatch study | `amq/planning.py`, `scripts/` | Aryan | Planned (Dec 2) |
 | Interactive demo | `scripts/demo.py` | Aryan | Planned (Nov 26) |
@@ -527,7 +532,7 @@ Each task is finished when its code is merged into `main` with tests passing and
 - [x] Baseline recommenders: random, similarity, skip-streak, bandit, belief greedy, oracle (`amq/evaluate.py`, `amq/bandit_baselines.py`)
 - [x] HMM belief filter (`amq/belief.py`)
 - [x] Q-learning and SARSA agents and learning curves (`amq/agents.py`, `scripts/train_agents.py`)
-- [ ] Metrics beyond return: recovery time, false switches, diversity (S2)
+- [x] Metrics beyond return: recovery time, false switches, diversity (S2)
 - [ ] γ ablation (E3) and value-iteration reference (A3)
 - [ ] Model-mismatch study (A2)
 - [ ] Interactive demo (A1)
