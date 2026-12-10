@@ -165,7 +165,7 @@ adaptive-music-queue/
 │   ├── test_bandit_baselines.py
 │   ├── test_metrics.py
 │   └── test_demo.py
-├── baselines.py          # early content-similarity prototype, not imported (see task E1)
+├── baselines.py          # early content-similarity prototype, not imported
 ├── results/              # learning_curves.csv, final.csv, summary.md, metrics.*, sarsa_q.npz (demo agent)
 ├── figures/
 │   ├── clusters.png      # PCA view of the clusters and genre-by-cluster heatmap
@@ -360,7 +360,7 @@ Comparing the learners against baselines 3 and 4 tests the two key claims: that 
 - **Belief vs. no belief:** replace the HMM belief features with the raw skip streak only. *(Done: see Results.)*
 - **Q-learning vs. SARSA:** compare the off-policy and on-policy learners. *(Done: see Results.)*
 - **Model mismatch:** vary the agent's assumed ρ̂ against the simulator's true ρ. *(Done for the belief-greedy policy: see the ρ̂ table under "Belief update".)*
-- **Planning horizon:** γ ∈ {0, 0.5, 0.9}. With γ = 0 the agent reduces to a myopic, bandit-like learner. *(Task E3.)*
+- **Planning horizon:** γ ∈ {0, 0.5, 0.9}. With γ = 0 the agent reduces to a myopic, bandit-like learner. *(Open: see the Project Tracker.)*
 
 **Hypotheses:**
 
@@ -431,7 +431,7 @@ The per-profile tables are in `results/metrics.md`.
 - **H1, recovery time: not supported as stated.** Content similarity (STAY) has the shortest recovery time (1.4 tracks), but only because it recovers just 12% of switches: it "recovers" only when the new style happens to be the cluster it is already playing. The belief agents recover 58–59% of switches, more than any other non-oracle agent, but take about 5.6 tracks each time, no faster than the baselines. Recovery time is only meaningful next to the share of switches recovered.
 - **Diversity follows commitment.** Almost every agent plays about 24 different artists in 25 tracks, because the selector puts recent artists last. The belief agents visit 5.7–5.8 of the 8 clusters per session, fewer than random (7.7) or the bandit (8.0), because they stay in the style they believe in.
 
-**Status of the hypotheses:** H1 is partly supported (fewer false switches on Picky; recovery time is not shorter). H2 is not yet tested: at γ = 0.9 the learners match, but do not beat, the myopic belief-greedy policy; the γ ablation is task E3.
+**Status of the hypotheses:** H1 is partly supported (fewer false switches on Picky; recovery time is not shorter). H2 is not yet tested: at γ = 0.9 the learners match, but do not beat, the myopic belief-greedy policy; the γ ablation is still open.
 
 ## Demo
 
@@ -462,8 +462,6 @@ The default listener (seed 1,000,023, held out from training) is a typical sessi
 
 ## Project Tracker
 
-The code scope is final: the planned value-iteration reference, model-mismatch study for the learners and listener-chosen first track were dropped.
-
 ### Contributions to date
 
 Everything below can be checked against the commit history and pull requests on GitHub. Each member should add work done outside the repository (proposal and check-in writing, meetings, slides).
@@ -486,8 +484,8 @@ Everything below can be checked against the commit history and pull requests on 
   - Emission logit with style-fit, popularity, fatigue and cluster-novelty terms.
   - `RewardConfig` (feedback rewards plus the artist-repeat penalty), and `ListenerEnv.reset`/`step`, which return ground truth for metrics in `StepResult.info`.
 - **Simulator tests** (`tests/test_simulator.py`, 20 tests): feedback probabilities, profile behaviour, reproducibility from seeds, switching rules, rewards and input validation.
-- **Simulator documentation**: rewrote the README's *Environment: HMM Listener Simulator* section to match `amq/simulator.py` (task S1).
-- **Session metrics** (`amq/metrics.py`, `tests/test_metrics.py`, 17 tests; task S2)
+- **Simulator documentation**: rewrote the README's *Environment: HMM Listener Simulator* section to match `amq/simulator.py`.
+- **Session metrics** (`amq/metrics.py`, `tests/test_metrics.py`, 17 tests)
   - Per-session event counts from the environment's ground truth, pooled over sessions: skip and early-skip rate, share of tracks in the true style, recovery time and share of switches recovered, false-switch rate after disliked tracks, distinct artists and clusters, artist-repeat rate.
   - `evaluate(..., metrics=True)` in `amq/evaluate.py` returns these metrics next to the return from the same sessions.
   - `scripts/train_agents.py` writes `results/metrics.csv` and `results/metrics.md` (mean ± 95% CI over training seeds), and the README section *Session metrics and H1* interprets them.
@@ -538,33 +536,19 @@ Everything below can be checked against the commit history and pull requests on 
 | Random and bandit baselines | `amq/bandit_baselines.py` | Eve | Done |
 | Selector, belief filter, state, TD agents, evaluation | `amq/selector.py`, `amq/belief.py`, `amq/state.py`, `amq/agents.py`, `amq/evaluate.py` | Aryan | Done |
 | Metrics beyond return (H1) | `amq/metrics.py`, `results/metrics.*` | Shloka | Done |
-| γ ablation (H2) and improved bandit | `scripts/`, `amq/bandit_baselines.py` | Eve | Open |
+| γ ablation (H2), selector-based bandit, removing the unused root `baselines.py` | `scripts/`, `amq/bandit_baselines.py`, `baselines.py` | Eve | Open |
 | Interactive demo | `scripts/demo.py`, `results/sarsa_q.npz` | Aryan | Done |
 | Final report | — | All | Done |
-
-### Task plan and status
-
-Each task is finished when its code is merged into `main` with tests passing and its result is added to this README.
-
-| ID | Owner | Task | Deliverable / "done when" | Status |
-|---|---|---|---|---|
-| S1 | Shloka | Update the README's *Environment: HMM Listener Simulator* section to match `amq/simulator.py`: clusters 0–7, switches always go to a *different* cluster, outcome order complete < replay < like, cut-points, the 80/20 dislike split, Explorer settings and the pre-sampled hidden path | README section reviewed by Aryan | Done |
-| S2 | Shloka | **Evaluation metrics** (`amq/metrics.py`), computed from the ground truth in `StepResult.info`: skip rate, share of tracks from the true style, **recovery time** after a hidden switch (tracks until the first positive response in the new style), **false-switch rate** (agent leaves the true style after a dislike), and diversity (distinct artists and clusters) | Function `session_metrics(history, infos)` with unit tests; `evaluate()` reports these metrics next to the return | Done |
-| E1 | Eve | Remove the unused root `baselines.py`, or move its content-similarity rule into `amq/bandit_baselines.py` with tests | No unused modules left at the repository root | Open |
-| E2 | Eve | **Selector-based bandit**: the bandit picks a cluster and the shared selector picks the track, so the comparison measures myopic cluster choice rather than random track choice. Sweep the window over {5, 10, 25} and ε over {0.05, 0.1, 0.2} | New agent registered in `REFERENCE_AGENTS`; tests; table of results by profile | Open |
-| E3 | Eve | **Discount ablation (H2)**: train Q-learning and SARSA with γ ∈ {0, 0.5, 0.9} (5 seeds each, `--jobs 4`), and report return and learning curves for each γ | Script or flag in `train_agents.py`; results table and figure in the README | Open |
-| A1 | Aryan | **Demo** (`scripts/demo.py`) with three modes: *watch* (one session with belief bars and the hidden switch revealed), *compare* (every agent on the same listener) and *interactive* (a person types skip / complete / like). Save the trained Q-table so the demo needs no training | Runs in under 5 s from saved results; tests for the non-interactive modes | Done |
-| R1 | All | Final report: each member drafts the sections for their own components (Shloka: data, simulator and metrics; Eve: baselines and the H2 ablation; Aryan: formulation, clusters, selector, belief, agents and demo), then everyone edits the full draft | Full report | Done |
 
 - [x] Track catalog and style clusters (`scripts/get_data.py`, `scripts/cluster.py`)
 - [x] Listener simulator and listener profiles (`amq/simulator.py`)
 - [x] Baseline recommenders: random, similarity, skip-streak, bandit, belief greedy, oracle (`amq/evaluate.py`, `amq/bandit_baselines.py`)
 - [x] HMM belief filter (`amq/belief.py`)
 - [x] Q-learning and SARSA agents and learning curves (`amq/agents.py`, `scripts/train_agents.py`)
-- [x] Metrics beyond return: recovery time, false switches, diversity (S2)
-- [ ] γ ablation (E3)
-- [x] Interactive demo (A1)
-- [x] Final report (R1)
+- [x] Metrics beyond return: recovery time, false switches, diversity
+- [ ] γ ablation
+- [x] Interactive demo
+- [x] Final report
 
 ## Deliverables
 
