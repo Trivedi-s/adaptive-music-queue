@@ -8,6 +8,8 @@ Outputs:
   results/learning_curves.csv   agent, run, episodes, profile, mean return
   results/final.csv             final held-out return per agent, run and profile
   results/summary.md            mean ± 95% CI over runs, per profile and overall
+  results/metrics.csv           session metrics (amq.metrics) per agent, run and profile
+  results/metrics.md            session metrics tables: mean over profiles, and by profile
   figures/learning_curves.png   mean held-out return vs training episodes
 
 Usage:
@@ -33,6 +35,7 @@ import numpy as np  # noqa: E402
 from amq import PROFILES, Catalog  # noqa: E402
 from amq.agents import TDAgent  # noqa: E402
 from amq.evaluate import REFERENCE_AGENTS, evaluate, make_envs, train  # noqa: E402
+from amq.metrics import METRIC_NAMES  # noqa: E402
 
 LEARNERS = {
     "Q-learning": dict(method="q_learning"),
@@ -54,8 +57,74 @@ def train_one(job):
     agent = TDAgent(catalog, alpha=args.alpha, gamma=args.gamma, seed=run, **LEARNERS[name])
     curve = train(agent, envs, args.episodes, eval_every=args.eval_every,
                   eval_seeds=args.eval_seeds, seed=run)
-    final = evaluate(agent, envs, args.final_seeds)
+    final = evaluate(agent, envs, args.final_seeds, metrics=True)
     return name, run, curve, final
+
+
+def split_metrics(evaluated):
+    """{profile: {"return": r, **metrics}} -> ({profile: r}, {profile: metrics})."""
+    returns = {p: m["return"] for p, m in evaluated.items()}
+    metrics = {p: {k: v for k, v in m.items() if k != "return"} for p, m in evaluated.items()}
+    return returns, metrics
+
+
+# Columns of results/metrics.md: (metric, header, format).
+METRIC_TABLE = [
+    ("skip_rate", "skip rate", "{:.2f}"),
+    ("in_style_share", "in true style", "{:.2f}"),
+    ("recovery_time", "recovery time (tracks)", "{:.1f}"),
+    ("recovered_share", "switches recovered", "{:.2f}"),
+    ("false_switch_rate", "false-switch rate", "{:.2f}"),
+    ("distinct_artists", "distinct artists", "{:.1f}"),
+    ("distinct_clusters", "distinct clusters", "{:.1f}"),
+]
+
+
+def profile_mean(metrics, key):
+    """Mean of one metric over the profiles where it is defined (NaN = no events)."""
+    vals = [metrics[p][key] for p in PROFILES if not np.isnan(metrics[p][key])]
+    return float(np.mean(vals)) if vals else float("nan")
+
+
+def fmt_cell(vals, fmt):
+    vals = [v for v in vals if not np.isnan(v)]
+    if not vals:
+        return "–"
+    if len(vals) == 1:
+        return fmt.format(vals[0])
+    m, h = mean_ci(vals)
+    return f"{fmt.format(m)} ± {fmt.format(h)}"
+
+
+def metrics_report(learner_metrics, ref_metrics, args):
+    """Markdown for results/metrics.md. learner_metrics: {name: [per-run {profile: metrics}]}."""
+    rows = [(name, runs) for name, runs in learner_metrics.items()]
+    rows += [(name, [m]) for name, m in ref_metrics.items()]
+    lines = [
+        f"Session metrics (`amq/metrics.py`) on the same {args.final_seeds} held-out listeners per "
+        f"profile as `summary.md`. Rates are pooled over events within a profile. Learners: "
+        f"mean ± 95% CI over {args.runs} training seeds.",
+        "",
+        "### Mean over the five profiles",
+        "",
+        "Recovery time and switches recovered are averaged over the profiles that have hidden "
+        "switches (drifter, abrupt, explorer). Recovery time counts tracks from a switch up to and "
+        "including the first positive response in the new style (1 = immediate).",
+        "",
+        "| Agent | " + " | ".join(h for _, h, _ in METRIC_TABLE) + " |",
+        "|" + "---|" * (len(METRIC_TABLE) + 1),
+    ]
+    for name, runs in rows:
+        cells = [fmt_cell([profile_mean(m, key) for m in runs], fmt) for key, _, fmt in METRIC_TABLE]
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    for key, title, fmt in [("recovery_time", "Recovery time (tracks) by profile", "{:.1f}"),
+                            ("false_switch_rate", "False-switch rate by profile", "{:.2f}")]:
+        lines += ["", f"### {title}", "",
+                  "| Agent | " + " | ".join(PROFILES) + " |", "|" + "---|" * (len(PROFILES) + 1)]
+        for name, runs in rows:
+            cells = [fmt_cell([m[p][key] for m in runs], fmt) for p in PROFILES]
+            lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
 
 
 def mean_ci(values):
@@ -162,11 +231,17 @@ def main():
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
         for name, run, curve, final in pool.map(train_one, jobs):
             curves[name][run], finals[name][run] = curve, final
+            final, _ = split_metrics(final)
             print(f"  {name} run {run}: final {overall(final):.2f}  ({time.time() - t0:.0f}s)", flush=True)
 
     catalog = Catalog.load()
     envs = make_envs(catalog, PROFILES)
-    refs = {name: evaluate(cls(catalog), envs, args.final_seeds) for name, cls in REFERENCE_AGENTS.items()}
+    refs = {name: evaluate(cls(catalog), envs, args.final_seeds, metrics=True)
+            for name, cls in REFERENCE_AGENTS.items()}
+    learner_metrics = {name: [split_metrics(f)[1] for f in runs] for name, runs in finals.items()}
+    finals = {name: [split_metrics(f)[0] for f in runs] for name, runs in finals.items()}
+    ref_metrics = {name: split_metrics(r)[1] for name, r in refs.items()}
+    refs = {name: split_metrics(r)[0] for name, r in refs.items()}
 
     results = ROOT / "results"
     results.mkdir(exist_ok=True)
@@ -189,6 +264,18 @@ def main():
             for p in PROFILES:
                 w.writerow([name, "", p, f"{scores[p]:.4f}"])
 
+    with open(results / "metrics.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["agent", "run", "profile", *METRIC_NAMES, "n_shifts", "n_dislike_opportunities"])
+        named = [(name, run, m) for name, runs in learner_metrics.items() for run, m in enumerate(runs)]
+        named += [(name, "", m) for name, m in ref_metrics.items()]
+        for name, run, m in named:
+            for p in PROFILES:
+                w.writerow([name, run, p, *(f"{m[p][k]:.4f}" for k in METRIC_NAMES),
+                            m[p]["n_shifts"], m[p]["n_dislike_opportunities"]])
+    metrics_md = metrics_report(learner_metrics, ref_metrics, args)
+    (results / "metrics.md").write_text(metrics_md)
+
     header = "| Agent | " + " | ".join(PROFILES) + " | **mean** |"
     lines = [
         f"Mean session return (25 tracks) on {args.final_seeds} held-out listeners per profile. "
@@ -210,6 +297,7 @@ def main():
                      + f" | **{overall(scores):.2f}** |")
     (results / "summary.md").write_text("\n".join(lines) + "\n")
     print("\n" + "\n".join(lines))
+    print("\n" + metrics_md)
 
     (ROOT / "figures").mkdir(exist_ok=True)
     plot(curves, refs, ROOT / "figures" / "learning_curves.png")
