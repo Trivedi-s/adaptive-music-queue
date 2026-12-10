@@ -516,7 +516,7 @@ Everything below can be checked against the commit history and pull requests on 
   - `amq/agents.py`: tabular Q-learning and SARSA over macro-actions, with a no-belief ablation.
   - `amq/evaluate.py`: training loop with ε decay, evaluation on held-out seeds, and the STAY, skip-streak, belief-greedy and oracle reference agents, plus wrappers that run Eve's baselines under the same protocol.
   - `scripts/train_agents.py`: training over 5 seeds in parallel, 95% CIs, `results/*.csv`, `results/summary.md` and `figures/learning_curves.png`.
-- **Terminal demo** (Dec 10; `scripts/demo.py`, `results/sarsa_q.npz`, `tests/test_demo.py`, 9 tests)
+- **Terminal demo** (Dec 10; `scripts/demo.py`, `results/sarsa_q.npz`, `tests/test_demo.py`, 11 tests)
   - *watch*: one simulated session with the macro-action, track, feedback, reward and belief bars per track, and the hidden style switch marked.
   - *compare*: every agent, random to oracle, on the same simulated listener, or averaged over many.
   - *interactive*: a person plays the listener and the belief updates from their answers.

@@ -138,6 +138,9 @@ def load_agent(catalog, path=Q_PATH, episodes=20_000, seed=0, retrain=False, log
     path = Path(path)
     if path.exists() and not retrain:
         saved = np.load(path)
+        if saved["Q"].shape != agent.Q.shape:
+            raise ValueError(f"{path} holds a Q-table of shape {saved['Q'].shape}, but the agent "
+                             f"expects {agent.Q.shape}; rerun with --retrain")
         agent.Q, agent.visits = saved["Q"], saved["visits"]
     else:
         log(f"Training SARSA for {episodes:,} sessions (seed {seed}); this happens once...")
@@ -257,6 +260,8 @@ def make_agents(catalog, trained):
 
 def compare(catalog, trained, profile="abrupt", seed=DEMO_SEED, n_listeners=1, out=print):
     """Every agent on the same listener(s). Returns {agent: summary}."""
+    if n_listeners < 1:
+        raise ValueError("n_listeners must be at least 1")
     env = ListenerEnv(catalog, profile, session_length=SESSION_LENGTH)
     agents = make_agents(catalog, trained)
     results = {}
@@ -347,6 +352,8 @@ def main(argv=None):
     parser.add_argument("--retrain", action="store_true", help=f"retrain and overwrite {Q_PATH.name}")
     parser.add_argument("--episodes", type=int, default=20_000, help="training sessions if (re)training")
     args = parser.parse_args(argv)
+    if args.listeners < 1:
+        parser.error("--listeners must be at least 1")
     if args.no_color:
         Style.enabled = False
 

@@ -62,6 +62,13 @@ class TestLoadAgent(unittest.TestCase):
             np.testing.assert_array_equal(trained.Q, loaded.Q)
             self.assertEqual(loaded.epsilon, 0.0)
 
+    def test_rejects_a_table_of_the_wrong_shape(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "q.npz"
+            np.savez(path, Q=np.zeros((10, 4)), visits=np.zeros((10, 4), dtype=int))
+            with self.assertRaises(ValueError):
+                demo.load_agent(CAT, path=path, log=quiet)
+
 
 class TestModes(unittest.TestCase):
     def test_watch_matches_the_evaluation_code(self):
@@ -92,6 +99,10 @@ class TestModes(unittest.TestCase):
         for s in results.values():
             self.assertTrue(0 <= s["skip_rate"] <= 1)
             self.assertTrue(0 <= s["in_style"] <= 1)
+
+    def test_compare_rejects_zero_listeners(self):
+        with self.assertRaises(ValueError):
+            demo.compare(CAT, AGENT, "stable", n_listeners=0, out=quiet)
 
     def test_interactive_follows_typed_feedback(self):
         agent = TDAgent(CAT, method="sarsa", seed=0, session_length=demo.SESSION_LENGTH)
