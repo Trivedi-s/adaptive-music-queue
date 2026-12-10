@@ -394,6 +394,40 @@ Mean session return (25 tracks) on 200 held-out listeners per profile. Learners:
 - **The gap to the oracle (17.2) is about inference, not action choice.** The oracle uses the same selector and the same `FOLLOW_BELIEF` action, just with the true style. Closing the gap means getting to the right style faster.
 - **Myopic and static baselines do poorly.** The sliding-window bandit (−10.7) is close to random (−12.5). It picks a random track within its chosen cluster rather than using the shared selector, and its 10-step window is short for a 25-track session. Always `STAY` (−7.0) cannot react to shifts.
 
+### Session metrics and H1
+
+The same run also reports the session metrics from `amq/metrics.py`, measured on the same held-out listeners as the returns above. They are written to `results/metrics.csv` and `results/metrics.md`. Rates are pooled over all events within a profile. Learners show mean ± 95% CI over 5 training seeds.
+
+Mean over the five profiles (recovery time and switches recovered: mean over the three profiles with hidden switches, i.e. drifter, abrupt and explorer):
+
+| Agent | skip rate | in true style | recovery time (tracks) | switches recovered | false-switch rate | distinct artists | distinct clusters |
+|---|---|---|---|---|---|---|---|
+| Q-learning | 0.49 ± 0.01 | 0.53 ± 0.01 | 5.6 ± 0.2 | 0.59 ± 0.01 | 0.32 ± 0.06 | 24.1 ± 0.0 | 5.8 ± 0.2 |
+| SARSA | 0.49 ± 0.00 | 0.54 ± 0.00 | 5.6 ± 0.1 | 0.58 ± 0.02 | 0.31 ± 0.02 | 24.1 ± 0.0 | 5.7 ± 0.2 |
+| Q-learning, no belief | 0.59 ± 0.02 | 0.35 ± 0.04 | 5.3 ± 0.3 | 0.42 ± 0.07 | 0.30 ± 0.23 | 24.5 ± 0.1 | 6.7 ± 0.9 |
+| random | 0.79 | 0.12 | 5.2 | 0.49 | 0.85 | 24.6 | 7.7 |
+| content similarity (STAY) | 0.70 | 0.14 | 1.4 | 0.12 | 0.00 | 23.8 | 1.0 |
+| skip-streak k=2 | 0.58 | 0.36 | 5.5 | 0.48 | 0.33 | 24.6 | 7.2 |
+| sliding-window bandit | 0.76 | 0.19 | 5.4 | 0.53 | 0.84 | 24.6 | 8.0 |
+| belief greedy (no learning) | 0.49 | 0.54 | 5.5 | 0.57 | 0.30 | 24.0 | 5.6 |
+| oracle | 0.28 | 1.00 | 1.2 | 0.97 | 0.00 | 23.7 | 1.8 |
+
+How the metrics are defined:
+
+- **In true style:** the share of tracks from the listener's current hidden style.
+- **Recovery time:** after a hidden style switch, the number of tracks up to and including the first positive response (complete or better) to a track from the new style. 1 means immediate.
+- **Switches recovered:** the share of switches that are recovered before the session ends or the style switches again. Recovery time is averaged over recovered switches only.
+- **False-switch rate:** after the agent plays a disliked track from the true style, the share of times the next track comes from a different style even though the hidden style did not change.
+
+The per-profile tables are in `results/metrics.md`.
+
+**What the metrics say:**
+
+- **The belief keeps the agent in the right style.** The belief agents (Q-learning, SARSA, belief greedy) skip 49% of tracks and play the true style 53–54% of the time. The same Q-learner without the belief, and the skip-streak rule, skip 58–59% and stay in style only 35–36% of the time. This is the same ranking as the returns, and explains it.
+- **H1, false switches: supported on the Picky profile, where the README's evaluation plan measures it.** On Picky, the false-switch rate is 0.34 ± 0.02 (SARSA), 0.36 ± 0.04 (Q-learning) and 0.33 (belief greedy), against 0.42 for skip-streak. Averaged over all profiles, the gap disappears (about 0.31 vs. 0.33). So the belief agents are less often fooled by isolated dislikes, but they still leave the true style after about a third of them.
+- **H1, recovery time: not supported as stated.** Content similarity (STAY) has the shortest recovery time (1.4 tracks), but only because it recovers just 12% of switches: it "recovers" only when the new style happens to be the cluster it is already playing. The belief agents recover 58–59% of switches, more than any other non-oracle agent, but take about 5.6 tracks each time, no faster than the baselines. Recovery time is only meaningful next to the share of switches recovered.
+- **Diversity follows commitment.** Almost every agent plays about 24 different artists in 25 tracks, because the selector puts recent artists last. The belief agents visit 5.7–5.8 of the 8 clusters per session, fewer than random (7.7) or the bandit (8.0), because they stay in the style they believe in.
+
 **Next steps:** see the [Project Tracker](#project-tracker) for the task list with owners and internal deadlines.
 
 ## Project Tracker
