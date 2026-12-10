@@ -22,6 +22,7 @@ import numpy as np
 
 from .bandit_baselines import RandomBaseline, SlidingWindowBandit
 from .belief import BeliefFilter
+from .metrics import pooled_metrics
 from .selector import Macro, Selector
 from .simulator import ListenerEnv
 from .state import skip_streak
@@ -31,30 +32,45 @@ EVAL_SEED_BASE = 1_000_000
 
 # ---- running sessions ---------------------------------------------------------
 
-def run_episode(env, agent, seed, learn=False):
-    """Play one session. Returns (total reward, number of skips)."""
+def play_session(env, agent, seed, learn=False):
+    """Play one session. Returns (total reward, history, infos), where `infos` holds the
+    ground-truth StepResult.info of every step (for amq.metrics)."""
     env.reset(seed=seed)
     agent.reset(seed=seed)
-    total, skips = 0.0, 0
+    total, infos = 0.0, []
     while not env.done:
         track = agent.act(env)
         result = env.step(track)
         agent.observe(track, result, learn=learn)
         total += result.reward
-        skips += result.feedback.is_skip
-    return total, skips
+        infos.append(result.info)
+    return total, list(env.history), infos
 
 
-def evaluate(agent, envs, n_seeds=100, seed_base=EVAL_SEED_BASE):
-    """Mean session return per profile on held-out listeners, with exploration off."""
+def run_episode(env, agent, seed, learn=False):
+    """Play one session. Returns (total reward, number of skips)."""
+    total, history, _ = play_session(env, agent, seed, learn)
+    return total, sum(fb.is_skip for _, fb in history)
+
+
+def evaluate(agent, envs, n_seeds=100, seed_base=EVAL_SEED_BASE, metrics=False):
+    """Mean session return per profile on held-out listeners, with exploration off.
+
+    Returns {profile: mean return}. With metrics=True, returns {profile: {"return": mean
+    return, **amq.metrics.pooled_metrics}} instead, from the same sessions."""
     saved = getattr(agent, "epsilon", None)
     if saved is not None:
         agent.epsilon = 0.0
     try:
         out = {}
         for name, env in envs.items():
-            returns = [run_episode(env, agent, seed_base + k)[0] for k in range(n_seeds)]
-            out[name] = float(np.mean(returns))
+            sessions = [play_session(env, agent, seed_base + k) for k in range(n_seeds)]
+            mean_return = float(np.mean([total for total, _, _ in sessions]))
+            if metrics:
+                pooled = pooled_metrics([(h, i) for _, h, i in sessions], env.catalog)
+                out[name] = {"return": mean_return, **pooled}
+            else:
+                out[name] = mean_return
         return out
     finally:
         if saved is not None:
