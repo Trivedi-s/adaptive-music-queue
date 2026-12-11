@@ -98,6 +98,13 @@ class SlidingWindowBandit:
         if not available:
             return None
 
+        cluster = self.choose_cluster(available)
+        return self.rng.choice(candidates[cluster])
+
+    def choose_cluster(self, available):
+        """Choose among non-exhausted clusters using only recent observed rewards."""
+        if not available:
+            raise ValueError("At least one cluster must be available.")
         rewards = {z: [] for z in available}
         for z, reward in self.history:
             if z in rewards:
@@ -111,4 +118,47 @@ class SlidingWindowBandit:
             means = {z: sum(rewards[z]) / len(rewards[z]) for z in available}
             best = max(means.values())
             cluster = self.rng.choice([z for z in available if means[z] == best])
-        return self.rng.choice(candidates[cluster])
+        return cluster
+
+
+class SelectorBanditAgent:
+    """Sliding-window cluster decisions with the shared deterministic track selector.
+
+    The window and exploration rule match SlidingWindowBandit. A one-hot vector
+    routes the chosen cluster through FOLLOW_BELIEF; it is a routing signal, not
+    an inferred HMM belief. observe() always adapts from visible rewards, including
+    during evaluation, as the original online bandit does.
+    """
+
+    def __init__(self, catalog, epsilon=0.1, window_size=10):
+        from .selector import Selector
+        self.catalog = catalog
+        self.inner = SlidingWindowBandit(catalog, epsilon, window_size)
+        self.selector = Selector(catalog)
+        self.reset()
+
+    def reset(self, seed=None):
+        self.inner.reset(seed)
+        self.history = []
+        self.last_choice = None
+
+    def act(self, env=None):
+        import numpy as np
+        from .selector import Macro
+
+        played = {t for t, _ in self.history}
+        available = [
+            z for z, members in enumerate(self.catalog.members)
+            if any(int(t) not in played for t in members)
+        ]
+        if not available:
+            raise RuntimeError("every track in the catalog has been played")
+        cluster = self.inner.choose_cluster(available)
+        routing = np.zeros(self.catalog.n_clusters)
+        routing[cluster] = 1.0
+        self.last_choice = self.selector.select(Macro.FOLLOW_BELIEF, self.history, routing)
+        return self.last_choice.track
+
+    def observe(self, track, result, learn=False):
+        self.inner.update(track, result.reward)
+        self.history.append((int(track), result.feedback))

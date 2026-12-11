@@ -20,7 +20,7 @@ Reference policies (README "Baselines"):
 """
 import numpy as np
 
-from .bandit_baselines import RandomBaseline, SlidingWindowBandit
+from .bandit_baselines import RandomBaseline, SlidingWindowBandit, SelectorBanditAgent
 from .belief import BeliefFilter
 from .metrics import pooled_metrics
 from .selector import Macro, Selector
@@ -194,6 +194,7 @@ REFERENCE_AGENTS = {
     "content similarity (STAY)": StayAgent,
     "skip-streak k=2": SkipStreakAgent,
     "sliding-window bandit": BanditAgent,
+    "selector-based bandit": SelectorBanditAgent,
     "belief greedy (no learning)": BeliefGreedyAgent,
     "oracle": OracleAgent,
 }
