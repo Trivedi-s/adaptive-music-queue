@@ -163,9 +163,9 @@ adaptive-music-queue/
 │   ├── test_belief.py
 │   ├── test_agents.py
 │   ├── test_bandit_baselines.py
+│   ├── test_selector_bandit.py
 │   ├── test_metrics.py
 │   └── test_demo.py
-├── baselines.py          # early content-similarity prototype, not imported
 ├── results/              # learning_curves.csv, final.csv, summary.md, metrics.*, sarsa_q.npz (demo agent)
 ├── figures/
 │   ├── clusters.png      # PCA view of the clusters and genre-by-cluster heatmap
@@ -360,7 +360,7 @@ Comparing the learners against baselines 3 and 4 tests the two key claims: that 
 - **Belief vs. no belief:** replace the HMM belief features with the raw skip streak only. *(Done: see Results.)*
 - **Q-learning vs. SARSA:** compare the off-policy and on-policy learners. *(Done: see Results.)*
 - **Model mismatch:** vary the agent's assumed ρ̂ against the simulator's true ρ. *(Done for the belief-greedy policy: see the ρ̂ table under "Belief update".)*
-- **Planning horizon:** γ ∈ {0, 0.5, 0.9}. With γ = 0 the agent reduces to a myopic, bandit-like learner. *(Open: see the Project Tracker.)*
+- **Planning horizon:** γ ∈ {0, 0.5, 0.9}. With γ = 0 the agent reduces to a myopic, bandit-like learner. *(Completed: see results/gamma_ablation/summary.md.)*
 
 **Hypotheses:**
 
@@ -393,7 +393,7 @@ Mean session return (25 tracks) on 200 held-out listeners per profile. Learners:
 
 - **The HMM belief is the decisive ingredient.** With the belief, both learners reach about +5.3 per session. The same Q-learner without it (state = skip streak, last feedback and phase only) reaches −0.3, no better than the hand-written skip-streak rule (−0.2). That is about +5.5 per session from the belief alone, consistent across all five profiles.
 - **Learning is fast.** Both belief-based learners reach their plateau within the first 1,000 sessions. SARSA is slightly more stable across training seeds (CI ±0.15 vs. ±0.46), consistent with its more cautious on-policy updates.
-- **RL does not yet beat simply following the belief** (5.35 vs. 5.34). The learned policy is sensible: `STAY` when the belief is confident and agrees with the current cluster, `EXPLORE` when uncertain early in the session, `BRIDGE` after a run of skips. But 86–93% of its picks are the same track `FOLLOW_BELIEF` would choose. When the current cluster is the belief's top cluster, `STAY` and `FOLLOW_BELIEF` coincide, and the remaining deviations gain too little to show. So far, multi-step planning (hypothesis H2) is **not** supported.
+- **RL does not yet beat simply following the belief** (5.35 vs. 5.34). The learned policy is sensible: `STAY` when the belief is confident and agrees with the current cluster, `EXPLORE` when uncertain early in the session, `BRIDGE` after a run of skips. But 86–93% of its picks are the same track `FOLLOW_BELIEF` would choose. When the current cluster is the belief's top cluster, `STAY` and `FOLLOW_BELIEF` coincide, and the remaining deviations gain too little to show. The completed gamma ablation also does not support H2: all paired return-difference intervals on abrupt/explorer include zero.
 - **The gap to the oracle (17.2) is about inference, not action choice.** The oracle uses the same selector and the same `FOLLOW_BELIEF` action, just with the true style. Closing the gap means getting to the right style faster.
 - **Myopic and static baselines do poorly.** The sliding-window bandit (−10.7) is close to random (−12.5). It picks a random track within its chosen cluster rather than using the shared selector, and its 10-step window is short for a 25-track session. Always `STAY` (−7.0) cannot react to shifts.
 
@@ -431,7 +431,7 @@ The per-profile tables are in `results/metrics.md`.
 - **H1, recovery time: not supported as stated.** Content similarity (STAY) has the shortest recovery time (1.4 tracks), but only because it recovers just 12% of switches: it "recovers" only when the new style happens to be the cluster it is already playing. The belief agents recover 58–59% of switches, more than any other non-oracle agent, but take about 5.6 tracks each time, no faster than the baselines. Recovery time is only meaningful next to the share of switches recovered.
 - **Diversity follows commitment.** Almost every agent plays about 24 different artists in 25 tracks, because the selector puts recent artists last. The belief agents visit 5.7–5.8 of the 8 clusters per session, fewer than random (7.7) or the bandit (8.0), because they stay in the style they believe in.
 
-**Status of the hypotheses:** H1 is partly supported (fewer false switches on Picky; recovery time is not shorter). H2 is not yet tested: at γ = 0.9 the learners match, but do not beat, the myopic belief-greedy policy; the γ ablation is still open.
+**Status of the hypotheses:** H1 is partly supported (fewer false switches on Picky; recovery time is not shorter). H2 was tested at gamma 0, 0.5 and 0.9 (20,000 episodes, five training seeds, 200 held-out listeners per profile). All eight paired differences versus gamma=0 on abrupt/explorer have exploratory 95% intervals spanning zero. Thus H2 is not supported under this simulator and training budget; this does not prove future rewards never matter.
 
 ## Demo
 
@@ -492,11 +492,13 @@ Everything below can be checked against the commit history and pull requests on 
 
 **Jiang Aitong (Eve)**
 
-- **First baseline prototype** (`baselines.py`): a content-similarity rule that plays the unplayed track nearest the last positively received track. It has since been replaced by the selector-based `STAY` baseline in `amq/evaluate.py` and is no longer imported.
+- **First baseline prototype**: superseded by the selector-based `STAY` baseline in `amq/evaluate.py`. The unused root prototype has been removed; its history remains in PR #8.
 - **Bandit and random baselines** (`amq/bandit_baselines.py`)
   - `RandomBaseline`: a uniformly random unplayed track.
   - `SlidingWindowBandit`: ε-greedy (ε = 0.1) over the 8 style clusters, using each cluster's mean reward over the last 10 plays, then a random unplayed track from the chosen cluster. This is the non-stationary bandit comparison.
 - **Baseline tests** (`tests/test_bandit_baselines.py`, 9 tests): no repeated tracks, reproducibility from seeds, and the bandit adapting after its window slides past old rewards.
+- **Shared-selector bandit control** (`SelectorBanditAgent`): the same sliding-window cluster rule with shared track ranking and recent-artist avoidance; integration tests in `tests/test_selector_bandit.py`.
+- **Gamma ablation** (`scripts/gamma_ablation.py`): controlled Q-learning/SARSA experiments at gamma 0, 0.5, 0.9; separate results in `results/gamma_ablation/`.
 
 **Aryan Rakeshbhai Shah**
 
@@ -536,7 +538,7 @@ Everything below can be checked against the commit history and pull requests on 
 | Random and bandit baselines | `amq/bandit_baselines.py` | Eve | Done |
 | Selector, belief filter, state, TD agents, evaluation | `amq/selector.py`, `amq/belief.py`, `amq/state.py`, `amq/agents.py`, `amq/evaluate.py` | Aryan | Done |
 | Metrics beyond return (H1) | `amq/metrics.py`, `results/metrics.*` | Shloka | Done |
-| γ ablation (H2), selector-based bandit, removing the unused root `baselines.py` | `scripts/`, `amq/bandit_baselines.py`, `baselines.py` | Eve | Open |
+| γ ablation (H2), selector-based bandit, removing the unused root `baselines.py` | `scripts/`, `amq/bandit_baselines.py`, `baselines.py` | Eve | Done (local results; pending PR) |
 | Interactive demo | `scripts/demo.py`, `results/sarsa_q.npz` | Aryan | Done |
 | Final report | — | All | Done |
 
@@ -546,7 +548,7 @@ Everything below can be checked against the commit history and pull requests on 
 - [x] HMM belief filter (`amq/belief.py`)
 - [x] Q-learning and SARSA agents and learning curves (`amq/agents.py`, `scripts/train_agents.py`)
 - [x] Metrics beyond return: recovery time, false switches, diversity
-- [ ] γ ablation
+- [x] γ ablation (results/gamma_ablation/summary.md)
 - [x] Interactive demo
 - [x] Final report
 
@@ -632,3 +634,38 @@ Everything below can be checked against the commit history and pull requests on 
 37. L. P. Kaelbling, M. L. Littman, and A. R. Cassandra, "Planning and Acting in Partially Observable Stochastic Domains," *Artificial Intelligence*, vol. 101, pp. 99–134, 1998.
 38. S. Russell and P. Norvig, *Artificial Intelligence: A Modern Approach*, 4th ed., Pearson, 2020.
 39. G. A. Rummery and M. Niranjan, "On-Line Q-Learning Using Connectionist Systems," Tech. Rep. CUED/F-INFENG/TR 166, Cambridge University Engineering Dept., 1994.
+
+### Reproducing the gamma ablation and shared-selector bandit
+
+Run `python scripts/gamma_ablation.py --episodes 20000 --runs 5 --eval-seeds 200 --jobs 6`.
+Outputs go to `results/gamma_ablation/`, separate from the original training results.
+The script compares Q-learning and SARSA at gamma 0, 0.5 and 0.9. Each condition uses the
+same 20,000 training-session seeds and profile sampling schedule within a run, alpha 0.02,
+and the existing epsilon schedule. Evaluation uses 200 identical held-out listener seeds
+per profile and reports undiscounted session return. Paired differences versus gamma=0
+test H2 on abrupt and explorer; intervals reflect variation over the five training seeds.
+
+`SelectorBanditAgent` retains the original window=10 and epsilon=0.1 cluster decisions,
+but uses the shared `Selector` for track ranking and recent-artist avoidance. The one-hot
+vector supplied to FOLLOW_BELIEF is only a cluster-routing signal, not a learned HMM
+belief. It is registered separately as `selector-based bandit`; original results and
+the original uniformly sampled bandit remain available. Both bandits keep online updates
+and exploration during evaluation, matching the original bandit's protocol.
+
+For a quick execution check, use `--episodes 20 --runs 1 --eval-seeds 2 --jobs 1
+--output /tmp/amq-smoke`; this is not sufficient evidence for H2.
+
+#### Observed results
+
+For Q-learning, abrupt returns at gamma 0/0.5/0.9 were 5.932/5.845/5.798;
+explorer returns were 0.337/0.389/0.467. For SARSA, the corresponding values were
+5.619/5.676/5.979 and 0.354/0.346/0.532. All eight paired-difference 95% intervals
+against gamma=0 span zero, so the planned H2 claim is not supported by this run.
+These intervals use five training seeds and are exploratory (no multiplicity adjustment).
+
+With shared low-level track selection, bandit returns improved on all five profiles:
+stable -4.855, drifter -5.112, abrupt -5.810, picky -9.430, explorer -6.910
+(original bandit: -9.495, -9.060, -10.210, -12.773, -11.777).
+This shows low-level track choice materially affects this comparison; the shared-selector
+bandit still falls below the TD agents in the original summary. No real-user claim is made.
+See [full results and paired differences](results/gamma_ablation/summary.md).
