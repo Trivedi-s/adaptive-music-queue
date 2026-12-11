@@ -60,7 +60,7 @@ FEEDBACK_LABEL = {
 FEEDBACK_KEYS = {"e": Feedback.EARLY_SKIP, "s": Feedback.LATE_SKIP, "c": Feedback.COMPLETE,
                  "r": Feedback.REPLAY, "l": Feedback.LIKE}
 COMPARE_ORDER = ["random", "content similarity (STAY)", "skip-streak k=2", "sliding-window bandit",
-                 "belief greedy (no learning)", TRAINED, "oracle"]
+                 "selector-based bandit", "belief greedy (no learning)", TRAINED, "oracle"]
 
 
 # ---- terminal formatting ---------------------------------------------------------
