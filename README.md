@@ -538,7 +538,7 @@ Everything below can be checked against the commit history and pull requests on 
 | Random and bandit baselines | `amq/bandit_baselines.py` | Eve | Done |
 | Selector, belief filter, state, TD agents, evaluation | `amq/selector.py`, `amq/belief.py`, `amq/state.py`, `amq/agents.py`, `amq/evaluate.py` | Aryan | Done |
 | Metrics beyond return (H1) | `amq/metrics.py`, `results/metrics.*` | Shloka | Done |
-| γ ablation (H2), selector-based bandit, removing the unused root `baselines.py` | `scripts/`, `amq/bandit_baselines.py`, `baselines.py` | Eve | Done (local results; pending PR) |
+| γ ablation (H2), selector-based bandit, removing the unused root `baselines.py` | `scripts/`, `amq/bandit_baselines.py`, `baselines.py` | Eve | Done |
 | Interactive demo | `scripts/demo.py`, `results/sarsa_q.npz` | Aryan | Done |
 | Final report | — | All | Done |
 
