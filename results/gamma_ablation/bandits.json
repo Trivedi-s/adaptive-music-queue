@@ -1,0 +1,16 @@
+{
+  "original bandit": {
+    "stable": -9.495,
+    "drifter": -9.06,
+    "abrupt": -10.21,
+    "picky": -12.7725,
+    "explorer": -11.7775
+  },
+  "selector-based bandit": {
+    "stable": -4.855,
+    "drifter": -5.1125,
+    "abrupt": -5.81,
+    "picky": -9.43,
+    "explorer": -6.91
+  }
+}
