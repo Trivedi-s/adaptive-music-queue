@@ -1,0 +1,9 @@
+{
+  "episodes": 20000,
+  "runs": 5,
+  "eval_seeds": 200,
+  "jobs": 6,
+  "output": "/Users/eve/CS5100/adaptive-music-queue/results/gamma_ablation",
+  "base_commit": "bf65efc34d0b283bda06b77ce1b3bce46248a76b",
+  "working_tree_changes": " M amq/bandit_baselines.py\n M amq/evaluate.py\n D baselines.py\n?? scripts/gamma_ablation.py\n?? tests/test_selector_bandit.py\n"
+}
